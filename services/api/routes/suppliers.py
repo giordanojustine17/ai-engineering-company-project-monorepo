@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from enum import Enum
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from database import (
     delete_supplier,
@@ -22,8 +22,13 @@ from models import (
     SupplierStatusUpdate,
 )
 from seed import SUPPLIERS_SEED
+from security import get_current_user
 
-router = APIRouter(prefix="/suppliers", tags=["suppliers"])
+router = APIRouter(
+    prefix="/suppliers",
+    tags=["suppliers"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 def _response_model(supplier: dict) -> SupplierResponse:

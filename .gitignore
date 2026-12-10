@@ -12,4 +12,14 @@ build/
 .env
 .env.*
 !.env.example
+# Local credentials and exported bearer-token files
+.secrets/
+secrets/
+*.secret
+*.token
+token.txt
+tokens.txt
+*.pem
+*.key
 /data/suppliers.json
+/data/auth*.json

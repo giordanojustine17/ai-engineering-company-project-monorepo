@@ -1,9 +1,13 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import pytest
+from jose import jwt
 
 import database
+import auth_database
+import security
 from main import app
 from seed import SUPPLIERS_SEED, seed_suppliers
 
@@ -11,9 +15,33 @@ from seed import SUPPLIERS_SEED, seed_suppliers
 @pytest.fixture
 
 def client(tmp_path, monkeypatch):
-    """Use a fresh temporary supplier database, including during startup."""
-    db_path = tmp_path / "suppliers.json"
-    monkeypatch.setattr(database, "DEFAULT_DATABASE_PATH", db_path)
+    """Use isolated supplier/auth stores and a valid JWT for API tests."""
+    supplier_db_path = tmp_path / "suppliers.json"
+    auth_db_path = tmp_path / "auth.json"
+    monkeypatch.setattr(database, "DEFAULT_DATABASE_PATH", supplier_db_path)
+    monkeypatch.setattr(auth_database, "AUTH_DATABASE_PATH", auth_db_path)
+    monkeypatch.setenv("SECRET_KEY", "isolated-supplier-api-test-secret")
+    monkeypatch.setattr(
+        security,
+        "get_user_by_id",
+        lambda user_id: auth_database.get_user_by_id(user_id, auth_db_path),
+    )
+    user = auth_database.create_user(
+        "supplier-api@example.com",
+        security.hash_password("supplier-test-password"),
+        {"name": "Supplier API Test", "phone": "555-0100", "address": "Test address"},
+        db_path=auth_db_path,
+    )
+    with TestClient(app) as test_client:
+        test_client.headers.update(
+            {"Authorization": f"Bearer {security.create_access_token(user.id)}"}
+        )
+        yield test_client
+
+
+@pytest.fixture
+def anonymous_client(client):
+    """Create a client without the valid-token defaults from the API fixture."""
     with TestClient(app) as test_client:
         yield test_client
 
@@ -212,6 +240,7 @@ def test_deleted_seed_supplier_is_not_restored_by_seeding_or_restart(client):
     assert len(client.get("/suppliers").json()) == 14
 
     with TestClient(app) as restarted_client:
+        restarted_client.headers.update(client.headers)
         suppliers = restarted_client.get("/suppliers").json()
         assert len(suppliers) == 14
         assert all(item["name"] != seeded_supplier["name"] for item in suppliers)
@@ -221,3 +250,63 @@ def test_delete_missing_supplier_returns_404(client):
     response = client.delete("/suppliers/9999")
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("post", "/suppliers", {"name": "Protected", "country": "Colombia", "categories": ["carne"], "rate_per_unit": 1, "currency": "COP", "status": "active", "contact_email": "protected@example.com", "notes": ""}),
+        ("get", "/suppliers", None),
+        ("get", "/suppliers/1", None),
+        ("patch", "/suppliers/1/rate", {"rate_per_unit": 10}),
+        ("patch", "/suppliers/1/status", {"status": "suspended"}),
+        ("delete", "/suppliers/1", None),
+    ],
+)
+def test_all_supplier_endpoints_reject_missing_token(anonymous_client, method, path, payload):
+    request = getattr(anonymous_client, method)
+    response = request(path, json=payload) if payload is not None else request(path)
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("post", "/suppliers", {"name": "Protected", "country": "Colombia", "categories": ["carne"], "rate_per_unit": 1, "currency": "COP", "status": "active", "contact_email": "protected@example.com", "notes": ""}),
+        ("get", "/suppliers", None),
+        ("get", "/suppliers/1", None),
+        ("patch", "/suppliers/1/rate", {"rate_per_unit": 10}),
+        ("patch", "/suppliers/1/status", {"status": "suspended"}),
+        ("delete", "/suppliers/1", None),
+    ],
+)
+@pytest.mark.parametrize("token_kind", ["invalid", "expired", "tampered"])
+def test_all_supplier_endpoints_reject_invalid_tokens(
+    anonymous_client, method, path, payload, token_kind
+):
+    if token_kind == "expired":
+        token = jwt.encode(
+            {
+                "sub": str(uuid4()),
+                "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
+            },
+            "isolated-supplier-api-test-secret",
+            algorithm="HS256",
+        )
+    elif token_kind == "tampered":
+        token = security.create_access_token(uuid4()) + "tampered"
+    else:
+        token = "not.a.valid.jwt"
+    headers = {"Authorization": f"Bearer {token}"}
+
+    request = getattr(anonymous_client, method)
+    response = (
+        request(path, json=payload, headers=headers)
+        if payload is not None
+        else request(path, headers=headers)
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
