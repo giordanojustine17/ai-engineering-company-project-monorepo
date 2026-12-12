@@ -5,13 +5,14 @@ import type {
   SupplierCreatePayload,
   SupplierStatus,
 } from './types';
+import { authenticatedFetch } from './auth';
 
 const API_BASE = '/api';
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await authenticatedFetch(`${API_BASE}${path}`, {
       ...options,
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),

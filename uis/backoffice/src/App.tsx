@@ -1,5 +1,10 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supplierApi } from './api';
+import { useAuth } from './authContext';
 import { CATEGORIES, CATEGORY_LABELS, COUNTRIES, currencyForCountry } from './constants';
 import type { Category, Country, Supplier, SupplierCreatePayload } from './types';
 
@@ -12,6 +17,8 @@ function formatRate(rate: number, currency: Supplier['currency']) {
 }
 
 function App() {
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [countryFilter, setCountryFilter] = useState<Country | ''>('');
   const [categoryFilter, setCategoryFilter] = useState<Category | ''>('');
@@ -56,6 +63,14 @@ function App() {
     () => suppliers.filter((supplier) => supplier.status === 'active').length,
     [suppliers],
   );
+
+  async function signOut() {
+    await logout();
+    router.replace('/login');
+  }
+
+  const displayName = user?.profile?.name?.trim() || user?.email || 'Account';
+  const initials = displayName.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('');
 
   function showNotice(message: string) {
     setNotice(message);
@@ -176,7 +191,16 @@ function App() {
             <span className="nav-icon">▦</span> Supplier Directory
           </a>
         </nav>
-        <div className="sidebar-footer"><span className="avatar">LF</span><span><strong>Lucía Fernández</strong><small>Procurement Manager</small></span></div>
+        <div className="sidebar-account-nav">
+          <Link className="nav-item" href="/account/profile"><span className="nav-icon">♙</span> Account profile</Link>
+        </div>
+        <div className="sidebar-footer">
+          <span className="avatar" aria-hidden="true">{initials || 'A'}</span>
+          <span className="sidebar-identity"><strong>{displayName}</strong><small>{user?.role ?? 'Account'}</small></span>
+          <button className="logout-button" type="button" aria-label="Log out" onClick={() => { void signOut(); }}>
+            <span className="logout-label">Log out</span><span className="logout-icon" aria-hidden="true">↪</span>
+          </button>
+        </div>
       </aside>
 
       <main className="main-content" id="directory">

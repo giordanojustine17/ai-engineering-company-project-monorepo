@@ -1,0 +1,76 @@
+'use client';
+
+import { useRef, useState, type FormEvent } from 'react';
+import { authApi } from '../authApi';
+
+export interface LoginFormProps {
+  onAuthenticated: () => void;
+}
+
+/** Reusable login form; routing is left to the embedding application. */
+export function LoginForm({ onAuthenticated }: LoginFormProps) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+    setError('');
+    const normalizedEmail = email.trim();
+    if (!normalizedEmail || !password) {
+      setError('Enter your email and password.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+
+    submitting.current = true;
+    setLoading(true);
+    try {
+      await authApi.login({ email: normalizedEmail, password });
+      setPassword('');
+      onAuthenticated();
+    } catch (caught: unknown) {
+      const message = caught instanceof Error ? caught.message : '';
+      setError(/incorrect email or password|invalid credentials/i.test(message)
+        ? 'The email or password is incorrect.'
+        : message || 'Unable to sign in. Please try again.');
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="auth-panel" aria-labelledby="login-heading">
+      <header className="auth-heading">
+        <span className="section-kicker">WELCOME BACK</span>
+        <h1 id="login-heading">Sign in to Brasaland</h1>
+        <p>Use your account email and password to continue.</p>
+      </header>
+      <form className="auth-form" onSubmit={submit} noValidate>
+        <label className="form-field" htmlFor="login-email">
+          <span>Email</span>
+          <input id="login-email" name="email" type="email" autoComplete="email" required value={email}
+            onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label className="form-field" htmlFor="login-password">
+          <span>Password</span>
+          <input id="login-password" name="password" type="password" autoComplete="current-password" required value={password}
+            onChange={(event) => setPassword(event.target.value)} />
+        </label>
+        {error && <div className="form-error" role="alert"><span aria-hidden="true">!</span>{error}</div>}
+        <button className="button button-primary auth-submit" type="submit" disabled={loading}>
+          {loading ? <><span className="button-spinner" aria-hidden="true" /> Signing in…</> : 'Sign in'}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+export default LoginForm;

@@ -6,6 +6,10 @@ venv/
 ENV/
 .pytest_cache/
 node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
 dist/
 build/
 *.egg-info/
