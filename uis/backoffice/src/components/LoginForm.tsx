@@ -6,7 +6,15 @@ import { authApi } from '../authApi';
 import { validatePasswordLength } from '../passwordPolicy';
 
 export interface LoginFormProps {
-  onAuthenticated: () => void;
+  onAuthenticated: () => void | Promise<void>;
+}
+
+export function loginErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/incorrect email or password|invalid credentials/i.test(message)) {
+    return 'The email or password is incorrect.';
+  }
+  return 'Unable to sign in. Check your connection and try again. If you forgot your password, use the recovery link above.';
 }
 
 /** Reusable login form; routing is left to the embedding application. */
@@ -41,12 +49,9 @@ export function LoginForm({ onAuthenticated }: LoginFormProps) {
     try {
       await authApi.login({ email: normalizedEmail, password });
       setPassword('');
-      onAuthenticated();
+      await onAuthenticated();
     } catch (caught: unknown) {
-      const message = caught instanceof Error ? caught.message : '';
-      setError(/incorrect email or password|invalid credentials/i.test(message)
-        ? 'The email or password is incorrect.'
-        : message || 'Unable to sign in. Please try again.');
+      setError(loginErrorMessage(caught));
     } finally {
       submitting.current = false;
       setLoading(false);

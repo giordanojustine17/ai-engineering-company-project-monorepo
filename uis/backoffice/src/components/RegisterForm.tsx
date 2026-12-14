@@ -7,7 +7,7 @@ import type { UserRegistrationPayload } from '../authTypes';
 import { validatePasswordLength } from '../passwordPolicy';
 
 export interface RegisterFormProps {
-  onAuthenticated: () => void;
+  onAuthenticated: () => void | Promise<void>;
 }
 
 type RegistrationField = keyof UserRegistrationPayload;
@@ -20,8 +20,22 @@ function formatFieldName(field: string): RegistrationField | undefined {
     || candidate === 'phone' || candidate === 'address' ? candidate : undefined;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Unable to complete your request. Please try again.';
+export function registrationFieldErrors(message: string): FieldErrors {
+  const fieldErrors: FieldErrors = {};
+  for (const part of message.split('. ')) {
+    const match = part.match(/^(?:(?:body|query|path)\s*→\s*)?([\w.]+):\s*(.+)/i);
+    const field = match ? formatFieldName(match[1]) : undefined;
+    if (field) fieldErrors[field] = `Check the ${field} field and try again.`;
+  }
+  return fieldErrors;
+}
+
+export function registrationErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (/HTTP 409|already exists|already registered|duplicate email/i.test(message)) {
+    return 'An account with this email already exists.';
+  }
+  return 'Unable to create your account right now. Check your connection and try again.';
 }
 
 /** Reusable registration form with automatic sign-in after account creation. */
@@ -77,9 +91,9 @@ export function RegisterForm({ onAuthenticated }: RegisterFormProps) {
         setAccountCreated(true);
       }
       setForm((current) => ({ ...current, password: '' }));
-      onAuthenticated();
+      await onAuthenticated();
     } catch (caught: unknown) {
-      const message = errorMessage(caught);
+      const message = caught instanceof Error ? caught.message : '';
       if (caught instanceof RegistrationSignInError) {
         setAccountCreated(true);
         setForm((current) => ({ ...current, password: '' }));
@@ -89,17 +103,12 @@ export function RegisterForm({ onAuthenticated }: RegisterFormProps) {
           setErrors({ email: 'An account with this email already exists.' });
         } else {
           // authApi formats FastAPI 422 details as "email: ..." or "body → email: ...".
-          const fieldErrors: FieldErrors = {};
-          for (const part of message.split('. ')) {
-            const match = part.match(/^(?:(?:body|query|path)\s*→\s*)?([\w.]+):\s*(.+)/i);
-            const field = match ? formatFieldName(match[1]) : undefined;
-            if (field) fieldErrors[field] = match?.[2] ?? 'Check this field.';
-          }
+          const fieldErrors = registrationFieldErrors(message);
           if (Object.keys(fieldErrors).length) {
             setErrors(fieldErrors);
             setFormError('Please check the highlighted fields and try again.');
           } else {
-            setFormError(message);
+            setFormError(registrationErrorMessage(caught));
           }
         }
       } else {

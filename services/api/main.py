@@ -1,6 +1,7 @@
 """FastAPI application for the Brasaland Supplier Directory."""
 
 from contextlib import asynccontextmanager
+import logging
 import os
 
 from fastapi import FastAPI, Request
@@ -10,16 +11,19 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import load_service_environment
 
+from routes.auth import router as auth_router
+from routes.profiles import router as profiles_router
+from routes.suppliers import router as suppliers_router
+from routes.users import router as users_router
+from seed import seed_suppliers
+
 
 # Load settings before importing modules that read environment variables at
 # import time (notably the auth database path).
 load_service_environment()
 
-from routes.suppliers import router as suppliers_router
-from routes.auth import router as auth_router
-from routes.profiles import router as profiles_router
-from routes.users import router as users_router
-from seed import seed_suppliers
+
+logger = logging.getLogger(__name__)
 
 
 def _frontend_origins() -> list[str]:
@@ -34,7 +38,15 @@ def _frontend_origins() -> list[str]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Seed initial suppliers when the API starts."""
-    seed_suppliers()
+    try:
+        seed_suppliers()
+    except (OSError, ValueError):
+        logger.error(
+            "Critical supplier database initialization failed; startup aborted"
+        )
+        raise RuntimeError(
+            "Critical supplier database initialization failed"
+        ) from None
     yield
 
 
@@ -51,7 +63,8 @@ async def safe_request_validation_error(
     exception: RequestValidationError,
 ) -> JSONResponse:
     """Return validation errors without reflecting password/token inputs."""
-    sensitive_fields = {"password", "new_password", "current_password", "token"}
+    sensitive_fields = {"password", "new_password",
+                        "current_password", "token"}
     errors = []
     for error in exception.errors():
         safe_error = dict(error)
@@ -63,6 +76,22 @@ async def safe_request_validation_error(
             safe_error.pop("input", None)
         errors.append(safe_error)
     return JSONResponse(status_code=422, content={"detail": errors})
+
+
+@app.exception_handler(Exception)
+async def safe_unexpected_error(
+    _request: Request,
+    _exception: Exception,
+) -> JSONResponse:
+    """Return a stable JSON 500 without logging exception contents."""
+    # Exception text/tracebacks can contain credentials, personal data,
+    # or local storage paths. Log only a fixed diagnostic message.
+    logger.error("Unhandled request failure; returning a safe server error")
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected error occurred. Please try again."},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,

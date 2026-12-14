@@ -109,7 +109,8 @@ def _password_reset_frontend_url(token: str) -> str:
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError("PASSWORD_RESET_FRONTEND_URL must be a trusted HTTP(S) base URL")
+        raise ValueError(
+            "PASSWORD_RESET_FRONTEND_URL must be a trusted HTTP(S) base URL")
     return f"{base_url}/reset-password?{urlencode({'token': token})}"
 
 
@@ -123,7 +124,8 @@ def _invalid_credentials() -> HTTPException:
 
 async def _credentials(request: Request) -> tuple[str, str]:
     """Parse either JSON credentials or OAuth2 form username/password."""
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    content_type = request.headers.get(
+        "content-type", "").split(";", 1)[0].strip().lower()
     try:
         if content_type == "application/json":
             payload: Any = await request.json()
@@ -131,7 +133,8 @@ async def _credentials(request: Request) -> tuple[str, str]:
             return credentials.email, credentials.password
         if content_type == "application/x-www-form-urlencoded" or content_type == "multipart/form-data":
             form = await request.form()
-            email, password = str(form.get("username", "")), str(form.get("password", ""))
+            email, password = str(form.get("username", "")), str(
+                form.get("password", ""))
             validate_password(password)
             return email, password
     except (json.JSONDecodeError, ValidationError, ValueError):
@@ -269,7 +272,8 @@ def forgot_password(payload: ForgotPasswordRequest) -> ForgotPasswordResponse:
 )
 async def reset_password(request: Request) -> ResetPasswordResponse:
     """Set a new password using a valid, single-use reset token."""
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    content_type = request.headers.get(
+        "content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -285,10 +289,11 @@ async def reset_password(request: Request) -> ResetPasswordResponse:
             detail="Invalid password reset request.",
         ) from None
     try:
-        completed = reset_password_with_token(payload.token, payload.new_password)
-    except Exception:
-        # Database/hash failures must not be mistaken for success or expose
-        # exception details that might include sensitive request information.
+        completed = reset_password_with_token(
+            payload.token, payload.new_password)
+    except (OSError, RuntimeError, ValueError):
+        # Keep expected storage/hash failures safe for direct TestClient callers;
+        # unexpected exception types are handled by the application fallback.
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Password reset could not be completed. Please try again.",
@@ -336,7 +341,8 @@ async def change_password(
     current_user: Annotated[UserRecord, Depends(get_current_user)],
 ) -> ChangePasswordResponse:
     """Change the authenticated user's password after verifying their current one."""
-    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    content_type = request.headers.get(
+        "content-type", "").split(";", 1)[0].strip().lower()
     if content_type != "application/json":
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -356,7 +362,7 @@ async def change_password(
             payload.current_password,
             payload.new_password,
         )
-    except Exception:
+    except (OSError, RuntimeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Password change could not be completed. Please try again.",
@@ -377,5 +383,6 @@ def get_me(current_user: Annotated[UserRecord, Depends(get_current_user)]) -> Us
             include={"id", "email", "is_active", "role", "created_at"}
         )
     ).model_dump()
-    response_data["profile"] = ProfileResponse.model_validate(profile.model_dump()) if profile else None
+    response_data["profile"] = ProfileResponse.model_validate(
+        profile.model_dump()) if profile else None
     return UserWithProfileResponse.model_validate(response_data)

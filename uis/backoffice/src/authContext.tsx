@@ -36,7 +36,12 @@ export function AuthProvider({ children, sessionManager }: AuthProviderProps) {
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used inside an AuthProvider.');
-  const refreshUser = useCallback(() => context.manager.refreshUser(), [context.manager]);
+  const refreshUser = useCallback(async () => {
+    const user = await context.manager.refreshUser();
+    const latest = context.manager.getSnapshot();
+    if (!user && latest.error) throw latest.error;
+    return user;
+  }, [context.manager]);
   const logout = useCallback(() => context.manager.logout(), [context.manager]);
   const updateUser = useCallback((user: NonNullable<AuthSessionSnapshot['user']>) => {
     context.manager.updateUser(user);

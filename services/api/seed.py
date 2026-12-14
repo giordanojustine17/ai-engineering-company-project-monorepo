@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
 
 from database import (
     get_all_suppliers,
@@ -185,10 +186,18 @@ def seed_suppliers(db_path: str | Path | None = None) -> int:
     return inserted_count
 
 
-def main() -> None:
-    """Run the seeder against the default repository database."""
-    seed_suppliers()
+def main() -> int:
+    """Run the CLI seeder, reporting storage failures without leaking details."""
+    try:
+        seed_suppliers()
+    except (OSError, ValueError):
+        print(
+            "Seeder failed: unable to read or update the supplier database.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

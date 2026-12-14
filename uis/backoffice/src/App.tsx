@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { supplierApi } from './api';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { supplierApi, supplierWriteErrorMessage } from './api';
+import { logoutWithFeedback } from './app/logout';
 import { useAuth } from './authContext';
 import { CATEGORIES, CATEGORY_LABELS, COUNTRIES, currencyForCountry } from './constants';
 import type { Category, Country, Supplier, SupplierCreatePayload } from './types';
@@ -29,6 +30,9 @@ function App() {
   const [busySupplierIds, setBusySupplierIds] = useState<number[]>([]);
   const [rateDrafts, setRateDrafts] = useState<Record<number, string>>({});
   const [formError, setFormError] = useState('');
+  const [logoutLoading, setLogoutLoading] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+  const logoutInProgress = useRef(false);
   const [form, setForm] = useState({
     name: '',
     country: 'Colombia' as Country,
@@ -65,8 +69,17 @@ function App() {
   );
 
   async function signOut() {
-    await logout();
-    router.replace('/login');
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
+    setLogoutLoading(true);
+    await logoutWithFeedback(
+      logout,
+      () => router.replace('/login?loggedOut=success'),
+      setLogoutLoading,
+      setLogoutError,
+      () => {},
+    );
+    logoutInProgress.current = false;
   }
 
   const displayName = user?.profile?.name?.trim() || user?.email || 'Account';
@@ -128,7 +141,7 @@ function App() {
         setListError(error instanceof Error ? error.message : 'Supplier was saved, but the list could not be refreshed.');
       }
     } catch (error: unknown) {
-      setFormError(error instanceof Error ? error.message : 'Unable to register this supplier.');
+      setFormError(supplierWriteErrorMessage(error, 'register'));
     } finally {
       setSaving(false);
     }
@@ -148,7 +161,7 @@ function App() {
       setRateDrafts((drafts) => ({ ...drafts, [supplier.id]: String(updated.rate_per_unit) }));
       showNotice(`Rate updated for ${updated.name}.`);
     } catch (error: unknown) {
-      showNotice(error instanceof Error ? error.message : 'Unable to update the rate.');
+      showNotice(supplierWriteErrorMessage(error, 'update'));
     } finally {
       setBusy(supplier.id, false);
     }
@@ -163,7 +176,7 @@ function App() {
       applySupplierUpdate(updated);
       showNotice(`${updated.name} is now ${updated.status}.`);
     } catch (error: unknown) {
-      showNotice(error instanceof Error ? error.message : 'Unable to update supplier status.');
+      showNotice(supplierWriteErrorMessage(error, 'update'));
     } finally {
       setBusy(supplier.id, false);
     }
@@ -197,8 +210,8 @@ function App() {
         <div className="sidebar-footer">
           <span className="avatar" aria-hidden="true">{initials || 'A'}</span>
           <span className="sidebar-identity"><strong>{displayName}</strong><small>{user?.role ?? 'Account'}</small></span>
-          <button className="logout-button" type="button" aria-label="Log out" onClick={() => { void signOut(); }}>
-            <span className="logout-label">Log out</span><span className="logout-icon" aria-hidden="true">↪</span>
+          <button className="logout-button" type="button" aria-label="Log out" disabled={logoutLoading} onClick={() => { void signOut(); }}>
+            <span className="logout-label">{logoutLoading ? 'Signing out…' : 'Log out'}</span><span className="logout-icon" aria-hidden="true">↪</span>
           </button>
         </div>
       </aside>
@@ -218,6 +231,7 @@ function App() {
           </section>
 
           {notice && <div className="notice" role="status"><span className="notice-check">✓</span>{notice}<button className="notice-dismiss" onClick={() => setNotice('')} aria-label="Dismiss message">×</button></div>}
+          {logoutError && <div className="form-error" role="alert">{logoutError}</div>}
 
           <section className="panel directory-panel">
             <div className="panel-heading"><div><h2>All suppliers</h2><p>Live supplier records from the Brasaland directory</p></div><span className="record-count">{loading ? 'Loading…' : `${suppliers.length} records`}</span></div>

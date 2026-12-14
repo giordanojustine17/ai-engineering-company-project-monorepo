@@ -6,7 +6,10 @@ let authApi;
 let authFormActions;
 let supplierApi;
 let LoginForm;
+let loginErrorMessage;
 let RegisterForm;
+let registrationErrorMessage;
+let registrationFieldErrors;
 let ForgotPasswordForm;
 let validateForgotPasswordEmail;
 let ResetPasswordForm;
@@ -24,6 +27,10 @@ let AuthProvider;
 let useAuth;
 let AuthGuard;
 let completeAuthentication;
+let completeAuthenticationWithFeedback;
+let logoutAndNavigate;
+let logoutWithFeedback;
+let AuthenticationCompletionError;
 let createElement;
 let renderToStaticMarkup;
 let storage;
@@ -48,6 +55,23 @@ function jsonResponse(body, status = 200) {
   });
 }
 
+function textResponse(body, status = 200) {
+  return new Response(body, { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+const validUser = {
+  id: 'user-1', email: 'lucia@example.com', is_active: true, role: 'user',
+  created_at: '2026-12-11T00:00:00Z',
+};
+const validProfile = {
+  id: 'profile-1', user_id: 'user-1', name: 'Lucía', phone: null, address: 'Medellín',
+};
+const validSupplier = {
+  id: 7, name: 'Test Foods', country: 'Colombia', categories: ['carne'], rate_per_unit: 1,
+  currency: 'COP', updated_at: '2026-12-11T00:00:00Z', status: 'active',
+  contact_email: null, notes: null,
+};
+
 before(async () => {
   auth = await import('../src/auth.ts');
   authApi = await import('../src/authApi.ts');
@@ -56,9 +80,11 @@ before(async () => {
   ({ AuthProvider, useAuth } = await import('../src/authContext.tsx'));
   ({ AuthGuard } = await import('../src/components/AuthGuard.tsx'));
   ({ completeAuthentication } = await import('../src/app/completeAuthentication.ts'));
+  ({ AuthenticationCompletionError, completeAuthenticationWithFeedback } = await import('../src/app/completeAuthentication.ts'));
+  ({ logoutAndNavigate, logoutWithFeedback } = await import('../src/app/logout.ts'));
   authFormActions = await import('../src/authFormActions.ts');
-  ({ LoginForm } = await import('../src/components/LoginForm.tsx'));
-  ({ RegisterForm } = await import('../src/components/RegisterForm.tsx'));
+  ({ LoginForm, loginErrorMessage } = await import('../src/components/LoginForm.tsx'));
+  ({ RegisterForm, registrationErrorMessage, registrationFieldErrors } = await import('../src/components/RegisterForm.tsx'));
   ({ ForgotPasswordForm, validateForgotPasswordEmail } = await import('../src/components/ForgotPasswordForm.tsx'));
   ({ ResetPasswordForm, validateResetPassword } = await import('../src/components/ResetPasswordForm.tsx'));
   ({ removeResetTokenFromUrl } = await import('../src/resetPasswordUrl.ts'));
@@ -296,6 +322,39 @@ test('session manager logout clears authenticated identity and profile updates r
   manager.stop();
 });
 
+test('logout navigates only after session cleanup succeeds', async () => {
+  const events = [];
+  await logoutAndNavigate(async () => { events.push('cleanup'); }, () => events.push('navigate'));
+  assert.deepEqual(events, ['cleanup', 'navigate']);
+
+  events.length = 0;
+  await assert.rejects(logoutAndNavigate(async () => {
+    events.push('cleanup');
+    throw new Error('sensitive storage failure');
+  }, () => events.push('navigate')), /sensitive storage failure/);
+  assert.deepEqual(events, ['cleanup']);
+});
+
+test('logout feedback reports success, hides cleanup errors, and always resets loading', async () => {
+  const states = [];
+  await logoutWithFeedback(async () => states.push('cleanup'), () => states.push('navigate'),
+    (value) => states.push(['loading', value]), (value) => states.push(['error', value]),
+    (value) => states.push(['success', value]));
+  assert.deepEqual(states, [
+    ['loading', true], ['error', ''], ['success', false], 'cleanup', ['success', true], 'navigate', ['loading', false],
+  ]);
+
+  states.length = 0;
+  await logoutWithFeedback(async () => { throw new Error('secret cleanup details'); },
+    () => states.push('navigate'), (value) => states.push(['loading', value]),
+    (value) => states.push(['error', value]), (value) => states.push(['success', value]));
+  assert.equal(states.at(-1)[0], 'loading');
+  assert.equal(states.at(-1)[1], false);
+  assert.ok(states.some(([key, value]) => key === 'error' && /try again/.test(value)));
+  assert.ok(!states.includes('navigate'));
+  assert.ok(!states.some((item) => Array.isArray(item) && String(item[1]).includes('secret cleanup details')));
+});
+
 test('provider guard withholds protected content until validation and hook requires provider', () => {
   const manager = new AuthSessionManager({
     getAccessToken: () => 'stored-jwt',
@@ -324,8 +383,63 @@ test('public auth completion refreshes the user before navigating and stays put 
   assert.equal(await completeAuthentication(async () => {
     events.push('refresh');
     return null;
-  }, () => events.push('navigate')), false);
+  }, () => events.push('navigate')).catch((error) => {
+    assert.ok(error instanceof AuthenticationCompletionError);
+    assert.equal(error.kind, 'session');
+    return false;
+  }), false);
   assert.deepEqual(events, ['refresh']);
+
+  await assert.rejects(completeAuthentication(async () => ({ id: 'user-2' }),
+    () => events.push('malformed-user-navigation')), (error) => {
+    assert.ok(error instanceof AuthenticationCompletionError);
+    assert.equal(error.kind, 'session');
+    return true;
+  });
+  assert.ok(!events.includes('malformed-user-navigation'));
+});
+
+test('authentication completion categorizes refresh rejection and never redirects', async () => {
+  const events = [];
+  await assert.rejects(completeAuthentication(async () => {
+    events.push('refresh');
+    throw new Error('private backend failure');
+  }, () => events.push('navigate')), (error) => {
+    assert.ok(error instanceof AuthenticationCompletionError);
+    assert.equal(error.kind, 'temporary');
+    assert.doesNotMatch(error.message, /private backend failure/);
+    return true;
+  });
+  assert.deepEqual(events, ['refresh']);
+
+  await assert.rejects(completeAuthentication(async () => {
+    throw new AuthApiError('unauthorized', 401);
+  }, () => events.push('unauthorized-navigation')), (error) => {
+    assert.ok(error instanceof AuthenticationCompletionError);
+    assert.equal(error.kind, 'session');
+    return true;
+  });
+  assert.ok(!events.includes('unauthorized-navigation'));
+});
+
+test('authentication completion feedback reports success and cleans loading after failures', async () => {
+  const states = [];
+  await completeAuthenticationWithFeedback(async () => ({
+    id: 'user-1', email: 'lucia@example.com', is_active: true, role: 'user', created_at: 'now',
+  }), () => states.push('navigate'), (value) => states.push(['loading', value]),
+  (value) => states.push(['message', value]), (value) => states.push(['success', value]));
+  assert.deepEqual(states, [
+    ['loading', true], ['message', ''], ['success', false], ['success', true], 'navigate', ['loading', false],
+  ]);
+
+  states.length = 0;
+  await completeAuthenticationWithFeedback(async () => { throw new Error('private failure'); },
+    () => states.push('navigate'), (value) => states.push(['loading', value]),
+    (value) => states.push(['message', value]), (value) => states.push(['success', value]));
+  assert.equal(states.at(-1)[0], 'loading');
+  assert.equal(states.at(-1)[1], false);
+  assert.ok(states.some(([key, value]) => key === 'message' && /Check your connection/.test(value)));
+  assert.ok(!states.includes('navigate'));
 });
 
 function useAuthConsumer() {
@@ -377,6 +491,42 @@ test('successful login saves access_token and sends the FastAPI JSON contract', 
   assert.equal([...storage.values()].includes('safe-in-transit'), false);
 });
 
+test('authentication API rejects malformed, empty, and structurally invalid success responses safely', async () => {
+  const invalidResponses = [
+    { response: () => textResponse('{"access_token":'), description: /invalid response/i },
+    { response: () => textResponse(''), description: /empty|invalid response/i },
+    { response: () => jsonResponse({ token_type: 'bearer' }), description: /unexpected data/i },
+    { response: () => jsonResponse({ access_token: 'must-not-store' }), description: /unexpected data/i },
+    { response: () => jsonResponse({ access_token: 42, token_type: 'bearer' }), description: /unexpected data/i },
+    { response: () => jsonResponse({ access_token: 'token', token_type: 'mac' }), description: /unexpected data/i },
+  ];
+  for (const { response, description } of invalidResponses) {
+    auth.clearAccessToken();
+    globalThis.fetch = async () => response();
+    await assert.rejects(authApi.authApi.login({ email: 'lucia@example.com', password: 'private' }), (error) => {
+      assert.ok(error instanceof AuthApiError);
+      assert.match(error.message, description);
+      assert.doesNotMatch(error.message, /must-not-store|private|SyntaxError|JSON/);
+      return true;
+    });
+    assert.equal(auth.getAccessToken(), null);
+  }
+});
+
+test('authentication API validates user, profile, and message response shapes', async () => {
+  globalThis.fetch = async (input) => input === '/api/users' || input === '/api/auth/me'
+    ? jsonResponse(validUser)
+    : jsonResponse(validProfile);
+  assert.deepEqual(await authApi.authApi.register({ email: 'lucia@example.com', password: 'private' }), validUser);
+  assert.deepEqual(await authApi.authApi.getCurrentUser(), validUser);
+  assert.deepEqual(await authApi.authApi.updateCurrentProfile({ name: 'Lucía' }), validProfile);
+
+  globalThis.fetch = async () => jsonResponse({ id: 'user-1', email: 'not-an-email', is_active: 'yes' });
+  await assert.rejects(authApi.authApi.register({ email: 'lucia@example.com', password: 'private' }), /unexpected data/i);
+  globalThis.fetch = async () => jsonResponse({ message: 123 });
+  await assert.rejects(authApi.authApi.forgotPassword('lucia@example.com'), /unexpected data/i);
+});
+
 test('forgot-password validates email and uses the public API proxy without bearer credentials', async () => {
   assert.equal(validateForgotPasswordEmail(''), 'Enter your email address.');
   assert.equal(validateForgotPasswordEmail('not-an-email'), 'Enter a valid email address.');
@@ -400,7 +550,7 @@ test('forgot-password validates email and uses the public API proxy without bear
 
 test('forgot-password API formats server errors and network failures', async () => {
   globalThis.fetch = async () => jsonResponse({ detail: 'Service unavailable' }, 503);
-  await assert.rejects(authApi.authApi.forgotPassword('lucia@example.com'), /Service unavailable/);
+  await assert.rejects(authApi.authApi.forgotPassword('lucia@example.com'), /authentication service is temporarily unavailable/i);
 
   globalThis.fetch = async () => { throw new TypeError('network down'); };
   await assert.rejects(authApi.authApi.forgotPassword('lucia@example.com'), /Could not reach the authentication API/);
@@ -671,6 +821,29 @@ test('login failure after registration is marked and never retries account creat
   assert.equal(loginAttempts, 2);
 });
 
+test('registration success followed by session verification failure preserves account recovery without re-registering', async () => {
+  let registrations = 0;
+  let loginAttempts = 0;
+  const api = {
+    async register() { registrations += 1; },
+    async login() { loginAttempts += 1; },
+  };
+  await authFormActions.registerAndLogin(
+    { email: 'new@example.com', password: 'private' },
+    { email: 'new@example.com', password: 'private' },
+    api,
+  );
+
+  const feedback = [];
+  await completeAuthenticationWithFeedback(async () => null, () => feedback.push('navigate'),
+    (value) => feedback.push(['loading', value]), (value) => feedback.push(['message', value]),
+    (value) => feedback.push(['success', value]));
+  assert.equal(registrations, 1);
+  assert.equal(loginAttempts, 1);
+  assert.ok(feedback.some(([key, value]) => key === 'message' && /sign in again/i.test(value)));
+  assert.ok(!feedback.includes('navigate'));
+});
+
 test('authentication forms render labeled, required, appropriately typed controls', () => {
   const login = renderToStaticMarkup(createElement(LoginForm, { onAuthenticated() {} }));
   const register = renderToStaticMarkup(createElement(RegisterForm, { onAuthenticated() {} }));
@@ -691,12 +864,32 @@ test('login form shows an accessible forgot-password link to the recovery route'
   assert.ok(login.indexOf('id="login-password"') < login.indexOf('Forgot your password?'));
 });
 
+test('login errors preserve invalid credentials and replace unexpected backend details', () => {
+  assert.equal(loginErrorMessage(new Error('Incorrect email or password')), 'The email or password is incorrect.');
+  const safeMessage = loginErrorMessage(new Error('Traceback at /srv/app/auth.py token=secret-value'));
+  assert.match(safeMessage, /Check your connection and try again/);
+  assert.match(safeMessage, /recovery link/);
+  assert.doesNotMatch(safeMessage, /Traceback|\/srv\/app|secret-value|HTTP/);
+});
+
+test('registration errors preserve duplicate and known-field guidance without echoing server messages', () => {
+  assert.equal(registrationErrorMessage(new Error('HTTP 409: internal duplicate detail')), 'An account with this email already exists.');
+  assert.deepEqual(registrationFieldErrors('body → email: rejected at /internal/validator.py secret=xyz'), {
+    email: 'Check the email field and try again.',
+  });
+  assert.equal(registrationFieldErrors('unknown_field: private stack detail').unknown_field, undefined);
+  const safeMessage = registrationErrorMessage(new Error('Traceback /srv/app/users.py HTTP 503 secret=xyz'));
+  assert.match(safeMessage, /Check your connection and try again/);
+  assert.doesNotMatch(safeMessage, /Traceback|\/srv\/app|HTTP|secret=xyz/);
+});
+
 test('supplier dashboard uses authenticated identity and exposes account and logout actions', async () => {
   const source = await (await import('node:fs/promises')).readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(source, /user\?\.profile\?\.name\?\.trim\(\) \|\| user\?\.email/);
   assert.match(source, /href="\/account\/profile"/);
-  assert.match(source, /logout\(\)/);
-  assert.match(source, /router\.replace\('\/login'\)/);
+  assert.match(source, /logoutWithFeedback\(/);
+  assert.match(source, /router\.replace\('\/login\?loggedOut=success'\)/);
+  assert.match(source, /disabled=\{logoutLoading\}/);
 });
 
 test('account profile shows an accessible loading state before fetching the user', () => {
@@ -750,7 +943,7 @@ test('supplier API keeps list filters and CRUD action request formats', async ()
   const calls = [];
   globalThis.fetch = async (input, init) => {
     calls.push({ input, init, headers: new Headers(init.headers) });
-    return jsonResponse([]);
+    return input === '/api/suppliers?country=Colombia&category=carne' ? jsonResponse([validSupplier]) : jsonResponse(validSupplier);
   };
   const supplier = { name: 'Test Foods', country: 'Colombia', categories: ['carne'], rate_per_unit: 1, currency: 'COP', status: 'active' };
 
@@ -773,11 +966,56 @@ test('supplier API keeps list filters and CRUD action request formats', async ()
   assert.ok(calls.every((call) => call.headers.get('Authorization') === 'Bearer supplier-jwt'));
 });
 
-test('supplier API preserves FastAPI error handling for validation and network failures', async () => {
+test('supplier API validates successful supplier and supplier-list response structures', async () => {
+  globalThis.fetch = async (input, init) => input === '/api/suppliers' && !init?.method
+    ? jsonResponse([validSupplier])
+    : jsonResponse(validSupplier, 201);
+  assert.deepEqual(await supplierApi.supplierApi.list(), [validSupplier]);
+  const payload = { name: 'Test Foods', country: 'Colombia', categories: ['carne'], rate_per_unit: 1, currency: 'COP', status: 'active' };
+  assert.deepEqual(await supplierApi.supplierApi.create(payload), validSupplier);
+
+  globalThis.fetch = async () => jsonResponse([validSupplier]);
+  assert.deepEqual(await supplierApi.supplierApi.list(), [validSupplier]);
+
+  const invalidResponses = [
+    () => textResponse('{broken'),
+    () => textResponse(''),
+    () => jsonResponse({ id: 7 }),
+    () => jsonResponse({ ...validSupplier, id: '7' }),
+    () => jsonResponse({ ...validSupplier, categories: ['unknown-category'] }),
+    () => jsonResponse({ ...validSupplier, rate_per_unit: '1' }),
+    () => jsonResponse({ ...validSupplier, updated_at: 'not-a-date' }),
+    () => jsonResponse({ ...validSupplier, contact_email: 7 }),
+  ];
+  for (const response of invalidResponses) {
+    globalThis.fetch = async () => response();
+    await assert.rejects(supplierApi.supplierApi.updateRate(7, 2), (error) => {
+      assert.ok(error instanceof supplierApi.SupplierApiError);
+      assert.match(error.message, /empty|invalid response|unexpected data/i);
+      assert.doesNotMatch(error.message, /SyntaxError|JSON|not-a-date/);
+      return true;
+    });
+  }
+
+  globalThis.fetch = async () => jsonResponse({ id: '7' });
+  await assert.rejects(supplierApi.supplierApi.list(), /unexpected data/i);
+});
+
+test('supplier API maps backend errors to safe messages and preserves network handling', async () => {
   globalThis.fetch = async () => jsonResponse({
-    detail: [{ loc: ['body', 'rate_per_unit'], msg: 'Input should be greater than 0' }],
+    detail: [{ loc: ['body', 'rate_per_unit'], msg: 'Traceback /srv/app/secret.py token=private' }],
   }, 422);
-  await assert.rejects(supplierApi.supplierApi.updateRate(7, -1), /rate_per_unit: Input should be greater than 0/);
+  await assert.rejects(supplierApi.supplierApi.updateRate(7, -1), (error) => {
+    assert.match(error.message, /Check the rate per unit and try again/);
+    assert.doesNotMatch(error.message, /Traceback|\/srv\/app|token=private|HTTP 422/);
+    return true;
+  });
+
+  assert.equal(supplierApi.readApiError({ detail: 'raw internal detail' }, 503), 'The supplier service is temporarily unavailable. Please try again later.');
+  assert.doesNotMatch(supplierApi.readApiError({ detail: 'raw internal detail' }, 503), /raw internal detail|HTTP/);
+  assert.match(supplierApi.supplierWriteErrorMessage(new Error('unexpected raw detail'), 'register'), /Check the directory before trying again to avoid creating a duplicate/);
+  assert.match(supplierApi.supplierWriteErrorMessage(new Error('unexpected raw detail'), 'update'), /Refresh the directory to confirm the current value/);
+  assert.doesNotMatch(supplierApi.supplierWriteErrorMessage(new Error('unexpected raw detail'), 'update'), /unexpected raw detail/);
 
   globalThis.fetch = async () => { throw new TypeError('network down'); };
   await assert.rejects(supplierApi.supplierApi.list(), /Could not reach the supplier API/);
