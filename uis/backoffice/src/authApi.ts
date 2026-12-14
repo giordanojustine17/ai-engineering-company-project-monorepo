@@ -99,4 +99,28 @@ export const authApi = {
       body: JSON.stringify(payload),
     }, true);
   },
+
+  /** Request a password-reset email without using the authenticated session. */
+  forgotPassword(email: string): Promise<{ message: string }> {
+    return request<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  /** Reset a password with a one-time token; this public request uses plain fetch. */
+  resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+    return request<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  },
+
+  /** Change the signed-in user's password with the active session. */
+  changePassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
+    return request<{ message: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }, true);
+  },
 };

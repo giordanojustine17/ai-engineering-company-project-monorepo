@@ -11,6 +11,7 @@ from auth_database import (
     get_user_by_id,
     list_users,
     update_user,
+    update_user_password_and_invalidate_tokens,
 )
 from security import get_current_user, hash_password
 from user_models import (
@@ -84,6 +85,16 @@ def put_user(
     current_user: CurrentUser,
 ) -> UserResponse:
     _require_owner_or_admin(current_user, user_id)
+    if payload.password is not None and current_user.id == str(user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot change your own password through this endpoint; use POST /auth/change-password",
+        )
+    if payload.password is not None and current_user.role != UserRole.ADMIN.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins may change another user's password",
+        )
     if payload.role is not None and current_user.role != UserRole.ADMIN.value:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only admins may change roles")
 
@@ -96,7 +107,10 @@ def put_user(
         updates["role"] = payload.role.value if isinstance(payload.role, UserRole) else payload.role
 
     try:
-        user = update_user(user_id, updates)
+        if payload.password is not None:
+            user = update_user_password_and_invalidate_tokens(user_id, updates)
+        else:
+            user = update_user(user_id, updates)
     except ValueError as exc:
         if "already exists" in str(exc):
             raise HTTPException(

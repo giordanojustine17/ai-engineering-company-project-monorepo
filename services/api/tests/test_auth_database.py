@@ -7,11 +7,15 @@ from auth_database import (
     AUTH_DATABASE_PATH,
     create_user,
     delete_user,
+    consume_password_reset_token,
+    get_password_reset_token,
     get_profile_by_id,
     get_profile_by_user_id,
     get_user_by_email,
     get_user_by_id,
     list_users,
+    invalidate_password_reset_tokens,
+    store_password_reset_token,
     update_profile,
     update_user,
 )
@@ -128,3 +132,74 @@ def test_deleting_user_also_deletes_linked_profile(tmp_path):
     assert get_user_by_id(user.id, db_path) is None
     assert get_profile_by_user_id(user.id, db_path) is None
     assert delete_user(user.id, db_path) is False
+
+
+def test_password_reset_token_usage_persists_after_reopening_database(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    db_path = tmp_path / "auth.json"
+    user = _create(db_path)
+    token_id = str(uuid4())
+    token_hash = "a" * 64
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+    store_password_reset_token(token_id, token_hash, user.id, expires_at, db_path)
+
+    assert consume_password_reset_token(token_id, token_hash, db_path=db_path) == user.id
+
+    # The following calls open fresh TinyDB instances, as a later request would.
+    saved_record = get_password_reset_token(token_id, token_hash, db_path)
+    assert saved_record["used_at"] is not None
+    assert consume_password_reset_token(token_id, token_hash, db_path=db_path) is None
+
+
+def test_reset_token_storage_never_saves_raw_token_and_invalidation_marks_used(tmp_path):
+    import hashlib
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    db_path = tmp_path / "auth.json"
+    user = _create(db_path)
+    token_id = str(uuid4())
+    raw_token = "sensitive.jwt.token"
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    store_password_reset_token(
+        token_id,
+        token_hash,
+        user.id,
+        datetime.now(timezone.utc) + timedelta(minutes=30),
+        db_path,
+    )
+
+    assert invalidate_password_reset_tokens(user.id, db_path=db_path) == 1
+    assert raw_token not in db_path.read_text()
+    assert get_password_reset_token(token_id, token_hash, db_path)["used_at"] is not None
+
+
+def test_concurrent_reset_token_consumption_succeeds_only_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+
+    db_path = tmp_path / "auth.json"
+    user = _create(db_path)
+    token_id = str(uuid4())
+    token_hash = "c" * 64
+    store_password_reset_token(
+        token_id,
+        token_hash,
+        user.id,
+        datetime.now(timezone.utc) + timedelta(minutes=30),
+        db_path,
+    )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(
+            pool.map(
+                lambda _: consume_password_reset_token(token_id, token_hash, db_path=db_path),
+                range(2),
+            )
+        )
+
+    assert results.count(user.id) == 1
+    assert results.count(None) == 1

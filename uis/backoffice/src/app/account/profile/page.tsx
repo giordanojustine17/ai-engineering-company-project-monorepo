@@ -14,6 +14,7 @@ export default function AccountProfilePage() {
   return (
     <main className="auth-page">
       <ProtectedPage>
+        <p className="auth-route-link"><Link href="/account/change-password">Change password</Link></p>
         <AccountProfile onSaved={handleSaved} />
         <p className="auth-route-link"><Link href="/">Return to dashboard</Link></p>
       </ProtectedPage>

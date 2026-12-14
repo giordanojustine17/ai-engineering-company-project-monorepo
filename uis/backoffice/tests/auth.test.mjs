@@ -7,6 +7,15 @@ let authFormActions;
 let supplierApi;
 let LoginForm;
 let RegisterForm;
+let ForgotPasswordForm;
+let validateForgotPasswordEmail;
+let ResetPasswordForm;
+let validateResetPassword;
+let removeResetTokenFromUrl;
+let PasswordResetSuccessNotice;
+let ChangePasswordForm;
+let validateChangePassword;
+let passwordPolicy;
 let AccountProfile;
 let accountProfileActions;
 let AuthApiError;
@@ -50,6 +59,12 @@ before(async () => {
   authFormActions = await import('../src/authFormActions.ts');
   ({ LoginForm } = await import('../src/components/LoginForm.tsx'));
   ({ RegisterForm } = await import('../src/components/RegisterForm.tsx'));
+  ({ ForgotPasswordForm, validateForgotPasswordEmail } = await import('../src/components/ForgotPasswordForm.tsx'));
+  ({ ResetPasswordForm, validateResetPassword } = await import('../src/components/ResetPasswordForm.tsx'));
+  ({ removeResetTokenFromUrl } = await import('../src/resetPasswordUrl.ts'));
+  ({ PasswordResetSuccessNotice } = await import('../src/components/PasswordResetSuccessNotice.tsx'));
+  ({ ChangePasswordForm, validateChangePassword } = await import('../src/components/ChangePasswordForm.tsx'));
+  passwordPolicy = await import('../src/passwordPolicy.ts');
   ({ AccountProfile } = await import('../src/components/AccountProfile.tsx'));
   accountProfileActions = await import('../src/accountProfileActions.ts');
   ({ createElement } = await import('react'));
@@ -362,6 +377,248 @@ test('successful login saves access_token and sends the FastAPI JSON contract', 
   assert.equal([...storage.values()].includes('safe-in-transit'), false);
 });
 
+test('forgot-password validates email and uses the public API proxy without bearer credentials', async () => {
+  assert.equal(validateForgotPasswordEmail(''), 'Enter your email address.');
+  assert.equal(validateForgotPasswordEmail('not-an-email'), 'Enter a valid email address.');
+  assert.equal(validateForgotPasswordEmail('  lucia@example.com  '), '');
+
+  auth.setAccessToken('must-not-be-sent');
+  let captured;
+  globalThis.fetch = async (input, init) => {
+    captured = { input, init, headers: new Headers(init.headers) };
+    return jsonResponse({ message: 'If that address is registered, you will receive a link shortly.' });
+  };
+
+  await authApi.authApi.forgotPassword('lucia@example.com');
+
+  assert.equal(captured.input, '/api/auth/forgot-password');
+  assert.equal(captured.init.method, 'POST');
+  assert.equal(captured.headers.get('Content-Type'), 'application/json');
+  assert.equal(captured.headers.has('Authorization'), false);
+  assert.deepEqual(JSON.parse(captured.init.body), { email: 'lucia@example.com' });
+});
+
+test('forgot-password API formats server errors and network failures', async () => {
+  globalThis.fetch = async () => jsonResponse({ detail: 'Service unavailable' }, 503);
+  await assert.rejects(authApi.authApi.forgotPassword('lucia@example.com'), /Service unavailable/);
+
+  globalThis.fetch = async () => { throw new TypeError('network down'); };
+  await assert.rejects(authApi.authApi.forgotPassword('lucia@example.com'), /Could not reach the authentication API/);
+});
+
+test('forgot-password form renders accessible email and disabled-ready submit controls', () => {
+  const markup = renderToStaticMarkup(createElement(ForgotPasswordForm));
+  assert.match(markup, /for="forgot-password-email"/);
+  assert.match(markup, /id="forgot-password-email"[^>]*type="email"[^>]*required/);
+  assert.match(markup, /Send reset link/);
+  assert.doesNotMatch(markup, /If that address is registered/);
+});
+
+test('forgot-password route links back to login', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/app/forgot-password/page.tsx', import.meta.url), 'utf8');
+  assert.match(source, /href="\/login"/);
+});
+
+test('reset-password validates non-empty password and matching confirmation', () => {
+  assert.equal(validateResetPassword('', ''), 'Enter a new password.');
+  assert.equal(validateResetPassword('new-password', ''), 'Confirm your new password.');
+  assert.equal(validateResetPassword('new-password', 'different-password'), 'The passwords do not match.');
+  assert.equal(validateResetPassword('new-password', 'new-password'), '');
+  assert.equal(validateResetPassword('a'.repeat(72), 'a'.repeat(72)), '');
+  assert.match(validateResetPassword('a'.repeat(73), 'a'.repeat(73)), /72 UTF-8 bytes/);
+  assert.equal(passwordPolicy.passwordByteLength('é'.repeat(36)), 72);
+  assert.equal(passwordPolicy.passwordByteLength('é'.repeat(37)), 74);
+  assert.match(validateResetPassword('é'.repeat(37), 'é'.repeat(37)), /72 UTF-8 bytes/);
+});
+
+test('reset-password API sends token and new_password through plain fetch only', async () => {
+  auth.setAccessToken('existing-login-token');
+  let captured;
+  globalThis.fetch = async (input, init) => {
+    captured = { input, init, headers: new Headers(init.headers) };
+    return jsonResponse({ message: 'Password reset successfully.' });
+  };
+
+  await authApi.authApi.resetPassword('one-time-reset-token', 'new-password');
+
+  assert.equal(captured.input, '/api/auth/reset-password');
+  assert.equal(captured.init.method, 'POST');
+  assert.equal(captured.headers.get('Content-Type'), 'application/json');
+  assert.equal(captured.headers.has('Authorization'), false);
+  assert.deepEqual(JSON.parse(captured.init.body), {
+    token: 'one-time-reset-token',
+    new_password: 'new-password',
+  });
+  assert.equal(auth.getAccessToken(), 'existing-login-token');
+  assert.equal([...storage.values()].includes('one-time-reset-token'), false);
+  assert.equal([...storage.values()].includes('new-password'), false);
+});
+
+test('reset-password API preserves status for invalid or expired token errors', async () => {
+  globalThis.fetch = async () => jsonResponse({ detail: 'Invalid or expired password reset token.' }, 400);
+  await assert.rejects(authApi.authApi.resetPassword('bad-token', 'new-password'), (error) => {
+    assert.ok(error instanceof AuthApiError);
+    assert.equal(error.status, 400);
+    assert.match(error.message, /Invalid or expired/);
+    return true;
+  });
+});
+
+test('reset-password route wraps query param consumer in Suspense', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/app/reset-password/page.tsx', import.meta.url), 'utf8');
+  assert.match(source, /useSearchParams\(\)/);
+  assert.match(source, /searchParams\.get\('token'\)/);
+  assert.match(source, /useState<string \| null>\(\(\) =>/);
+  assert.match(source, /useEffect\(\(\) =>/);
+  assert.match(source, /removeResetTokenFromUrl\(\)/);
+  assert.match(source, /<ResetPasswordForm token=\{token\} \/>/);
+  assert.match(source, /<Suspense/);
+  assert.match(source, /value\.trim\(\)/);
+});
+
+test('reset-password URL cleanup replaces history without reloading and preserves other URL state', () => {
+  const originalLocation = window.location;
+  const originalHistory = window.history;
+  let replacement;
+  window.location.href = 'http://localhost:5173/reset-password?token=temporary-token&keep=1#form';
+  const token = new URL(window.location.href).searchParams.get('token');
+  window.history = {
+    state: { route: 'reset' },
+    replaceState(state, title, url) {
+      replacement = { state, title, url };
+      window.location.href = new URL(url, window.location.href).href;
+    },
+  };
+  try {
+    removeResetTokenFromUrl();
+
+    assert.equal(token, 'temporary-token');
+    assert.deepEqual(replacement, {
+      state: { route: 'reset' },
+      title: '',
+      url: '/reset-password?keep=1#form',
+    });
+    assert.equal(new URL(window.location.href).searchParams.has('token'), false);
+    assert.equal(new URL(window.location.href).searchParams.get('keep'), '1');
+    assert.equal(new URL(window.location.href).hash, '#form');
+    assert.equal(token, 'temporary-token');
+  } finally {
+    window.location = originalLocation;
+    window.history = originalHistory;
+  }
+});
+
+test('reset-password route sends no-referrer policy and refresh without token remains recoverable', async () => {
+  const config = await (await import('node:fs/promises')).readFile(new URL('../next.config.ts', import.meta.url), 'utf8');
+  const page = await (await import('node:fs/promises')).readFile(new URL('../src/app/reset-password/page.tsx', import.meta.url), 'utf8');
+  const form = await (await import('node:fs/promises')).readFile(new URL('../src/components/ResetPasswordForm.tsx', import.meta.url), 'utf8');
+  assert.match(config, /source: '\/reset-password'[\s\S]*?key: 'Referrer-Policy', value: 'no-referrer'/);
+  assert.match(form, /This reset link is missing its token/);
+  assert.match(form, /href="\/forgot-password"/);
+  assert.match(form, /disabled=\{!token \|\| loading\}/);
+  assert.match(page, /searchParams\.get\('token'\)/);
+  assert.doesNotMatch(`${page}\n${form}`, /localStorage|sessionStorage|document\.cookie/);
+});
+
+test('reset-password form handles missing/rejected tokens and never redirects token to login', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/components/ResetPasswordForm.tsx', import.meta.url), 'utf8');
+  assert.match(source, /missing its token/);
+  assert.match(source, /invalid, expired, or has already been used/);
+  assert.match(source, /href="\/forgot-password"/);
+  assert.match(source, /router\.replace\('\/login\?passwordReset=success'\)/);
+  assert.doesNotMatch(source, /localStorage|sessionStorage|console\.(log|error)/);
+  assert.match(source, /submitting\.current \|\| !token/);
+});
+
+test('reset-password form and login success notice expose accessible status markup', async () => {
+  const resetSource = await (await import('node:fs/promises')).readFile(new URL('../src/components/ResetPasswordForm.tsx', import.meta.url), 'utf8');
+  const successSource = await (await import('node:fs/promises')).readFile(new URL('../src/components/PasswordResetSuccessNotice.tsx', import.meta.url), 'utf8');
+  assert.match(resetSource, /id="reset-password-new"[^\n]*type="password"/);
+  assert.match(resetSource, /id="reset-password-confirm"[^\n]*type="password"/);
+  assert.match(successSource, /role="status"/);
+  assert.match(successSource, /Your password has been reset/);
+  assert.equal(typeof ResetPasswordForm, 'function');
+  assert.equal(typeof PasswordResetSuccessNotice, 'function');
+});
+
+test('change-password validates required fields and matching new password confirmation', () => {
+  const values = { currentPassword: '', newPassword: '', confirmPassword: '' };
+  assert.equal(validateChangePassword(values), 'Enter your current password.');
+  assert.equal(validateChangePassword({ ...values, currentPassword: 'current' }), 'Enter a new password.');
+  assert.equal(validateChangePassword({ ...values, currentPassword: 'current', newPassword: 'new' }), 'Confirm your new password.');
+  assert.equal(validateChangePassword({ currentPassword: 'current', newPassword: 'new', confirmPassword: 'different' }), 'The new passwords do not match.');
+  assert.equal(validateChangePassword({ currentPassword: 'current', newPassword: 'new', confirmPassword: 'new' }), '');
+  assert.equal(validateChangePassword({ currentPassword: 'a'.repeat(72), newPassword: 'b'.repeat(72), confirmPassword: 'b'.repeat(72) }), '');
+  assert.match(validateChangePassword({ currentPassword: 'a'.repeat(73), newPassword: 'b', confirmPassword: 'b' }), /72 UTF-8 bytes/);
+  assert.match(validateChangePassword({ currentPassword: 'current', newPassword: 'é'.repeat(37), confirmPassword: 'é'.repeat(37) }), /72 UTF-8 bytes/);
+});
+
+test('change-password API uses authenticated fetch and sends expected JSON payload', async () => {
+  auth.setAccessToken('account-session-jwt');
+  let captured;
+  globalThis.fetch = async (input, init) => {
+    captured = { input, init, headers: new Headers(init.headers) };
+    return jsonResponse({ message: 'Password changed successfully.' });
+  };
+
+  await authApi.authApi.changePassword('current-secret', 'new-secret');
+
+  assert.equal(captured.input, '/api/auth/change-password');
+  assert.equal(captured.init.method, 'POST');
+  assert.equal(captured.headers.get('Authorization'), 'Bearer account-session-jwt');
+  assert.equal(captured.headers.get('Content-Type'), 'application/json');
+  assert.equal(captured.init.cache, 'no-store');
+  assert.deepEqual(JSON.parse(captured.init.body), {
+    current_password: 'current-secret',
+    new_password: 'new-secret',
+  });
+  assert.equal([...storage.values()].includes('current-secret'), false);
+  assert.equal([...storage.values()].includes('new-secret'), false);
+});
+
+test('change-password API preserves unauthorized session handling', async () => {
+  auth.setAccessToken('expired-account-jwt');
+  let notifications = 0;
+  const unsubscribe = auth.onAuthUnauthorized(() => { notifications += 1; });
+  globalThis.fetch = async () => jsonResponse({ detail: 'Could not validate credentials' }, 401);
+
+  await assert.rejects(authApi.authApi.changePassword('current', 'new'), (error) => {
+    assert.ok(error instanceof AuthApiError);
+    assert.equal(error.status, 401);
+    return true;
+  });
+  unsubscribe();
+
+  assert.equal(auth.getAccessToken(), null);
+  assert.equal(notifications, 1);
+});
+
+test('change-password API identifies incorrect current-password response', async () => {
+  globalThis.fetch = async () => jsonResponse({ detail: 'Current password is incorrect.' }, 400);
+  await assert.rejects(authApi.authApi.changePassword('wrong', 'new'), /Current password is incorrect/);
+});
+
+test('change-password page is protected and account profile exposes navigation', async () => {
+  const page = await (await import('node:fs/promises')).readFile(new URL('../src/app/account/change-password/page.tsx', import.meta.url), 'utf8');
+  const profilePage = await (await import('node:fs/promises')).readFile(new URL('../src/app/account/profile/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /<ProtectedPage>/);
+  assert.match(profilePage, /href="\/account\/change-password">Change password/);
+});
+
+test('change-password form exposes password fields, accessible status, and no browser persistence', async () => {
+  const source = await (await import('node:fs/promises')).readFile(new URL('../src/components/ChangePasswordForm.tsx', import.meta.url), 'utf8');
+  assert.match(source, /id="change-password-current"[^\n]*type="password"/);
+  assert.match(source, /id="change-password-new"[^\n]*type="password"/);
+  assert.match(source, /id="change-password-confirm"[^\n]*type="password"/);
+  assert.match(source, /Your current password is incorrect/);
+  assert.match(source, /Your password has been changed successfully/);
+  assert.match(source, /setCurrentPassword\(''\)/);
+  assert.match(source, /setNewPassword\(''\)/);
+  assert.match(source, /setConfirmPassword\(''\)/);
+  assert.doesNotMatch(source, /localStorage|sessionStorage|console\.(log|error)/);
+  assert.equal(typeof ChangePasswordForm, 'function');
+});
+
 test('registration posts the supported user registration payload', async () => {
   let captured;
   const user = { id: 'user-1', email: 'lucia@example.com', is_active: true, role: 'user', created_at: '2026-12-11T00:00:00Z' };
@@ -426,6 +683,12 @@ test('authentication forms render labeled, required, appropriately typed control
   assert.match(register, /id="register-address"[^>]*type="text"/);
   assert.match(register, /id="register-email"[^>]*required/);
   assert.match(register, /id="register-password"[^>]*required/);
+});
+
+test('login form shows an accessible forgot-password link to the recovery route', () => {
+  const login = renderToStaticMarkup(createElement(LoginForm, { onAuthenticated() {} }));
+  assert.match(login, /<a href="\/forgot-password">Forgot your password\?<\/a>/);
+  assert.ok(login.indexOf('id="login-password"') < login.indexOf('Forgot your password?'));
 });
 
 test('supplier dashboard uses authenticated identity and exposes account and logout actions', async () => {

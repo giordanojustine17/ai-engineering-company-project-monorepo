@@ -27,3 +27,4 @@ tokens.txt
 *.key
 /data/suppliers.json
 /data/auth*.json
+/data/auth*.json.lock

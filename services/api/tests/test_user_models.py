@@ -10,9 +10,11 @@ from user_models import (
     ProfileResponse,
     ProfileUpdate,
     UserCreate,
+    UserRegistration,
     UserRecord,
     UserResponse,
     UserRole,
+    UserUpdateRequest,
     UserUpdate,
 )
 
@@ -46,6 +48,19 @@ def test_public_registration_cannot_assign_role_or_active_flag():
         UserCreate.model_validate(
             {"email": "person@example.com", "password": "secret", "is_active": False}
         )
+
+
+@pytest.mark.parametrize("schema", [UserCreate, UserRegistration])
+def test_registration_schemas_validate_password_utf8_byte_boundary(schema):
+    assert schema.model_validate({"email": "person@example.com", "password": "a" * 72})
+    with pytest.raises(ValidationError):
+        schema.model_validate({"email": "person@example.com", "password": "a" * 73})
+
+
+def test_user_update_schema_validates_password_utf8_byte_boundary():
+    assert UserUpdateRequest.model_validate({"password": "é" * 36}).password == "é" * 36
+    with pytest.raises(ValidationError):
+        UserUpdateRequest.model_validate({"password": "é" * 37})
 
 
 def test_user_responses_never_expose_password_hash():

@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useRef, useState, type FormEvent } from 'react';
 import { authApi } from '../authApi';
+import { validatePasswordLength } from '../passwordPolicy';
 
 export interface LoginFormProps {
   onAuthenticated: () => void;
@@ -26,6 +28,11 @@ export function LoginForm({ onAuthenticated }: LoginFormProps) {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setError('Enter a valid email address.');
+      return;
+    }
+    const passwordError = validatePasswordLength(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
 
@@ -64,6 +71,7 @@ export function LoginForm({ onAuthenticated }: LoginFormProps) {
           <input id="login-password" name="password" type="password" autoComplete="current-password" required value={password}
             onChange={(event) => setPassword(event.target.value)} />
         </label>
+        <p className="login-recovery-link"><Link href="/forgot-password">Forgot your password?</Link></p>
         {error && <div className="form-error" role="alert"><span aria-hidden="true">!</span>{error}</div>}
         <button className="button button-primary auth-submit" type="submit" disabled={loading}>
           {loading ? <><span className="button-spinner" aria-hidden="true" /> Signing in…</> : 'Sign in'}

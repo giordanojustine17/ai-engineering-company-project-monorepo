@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from password_policy import validate_password
+
 
 class UserRole(str, Enum):
     ADMIN = "admin"
@@ -57,6 +59,11 @@ class UserCreate(UserBase):
 
     password: str = Field(min_length=1, exclude=True)
 
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        return validate_password(value)
+
 
 class UserRegistration(UserBase):
     """Public registration payload with optional linked profile fields."""
@@ -65,6 +72,11 @@ class UserRegistration(UserBase):
     name: str | None = Field(default=None, min_length=1)
     phone: str | None = None
     address: str | None = None
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        return validate_password(value)
 
 
 class UserUpdateRequest(BaseModel):
@@ -75,6 +87,11 @@ class UserUpdateRequest(BaseModel):
     email: str | None = None
     password: str | None = Field(default=None, min_length=1)
     role: UserRole | None = None
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str | None) -> str | None:
+        return validate_password(value) if value is not None else value
 
     @field_validator("email")
     @classmethod

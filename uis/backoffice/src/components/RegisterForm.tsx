@@ -4,6 +4,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { authApi } from '../authApi';
 import { registerAndLogin, RegistrationSignInError } from '../authFormActions';
 import type { UserRegistrationPayload } from '../authTypes';
+import { validatePasswordLength } from '../passwordPolicy';
 
 export interface RegisterFormProps {
   onAuthenticated: () => void;
@@ -48,6 +49,10 @@ export function RegisterForm({ onAuthenticated }: RegisterFormProps) {
     if (!normalizedEmail) validationErrors.email = 'Enter your email address.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) validationErrors.email = 'Enter a valid email address.';
     if (!form.password) validationErrors.password = 'Enter a password.';
+    else {
+      const passwordError = validatePasswordLength(form.password);
+      if (passwordError) validationErrors.password = passwordError;
+    }
     if (Object.keys(validationErrors).length) {
       setErrors(validationErrors);
       return;
