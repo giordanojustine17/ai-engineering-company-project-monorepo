@@ -24,6 +24,7 @@ build-backend = "setuptools.build_meta"
 dev = [
     "httpx",
     "pytest",
+    "pytest-cov>=7.1.0",
 ]
 
 [project.scripts]
