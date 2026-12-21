@@ -8,10 +8,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from sqlmodel import SQLModel
 
 from config import load_service_environment
+from database import engine
+from models import Ingredient, IngredientEntry, IngredientExit
 
 from routes.auth import router as auth_router
+from routes.inventory import router as inventory_router
 from routes.profiles import router as profiles_router
 from routes.suppliers import router as suppliers_router
 from routes.users import router as users_router
@@ -37,7 +41,16 @@ def _frontend_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Seed initial suppliers when the API starts."""
+    """Initialize database tables and seed suppliers when the API starts."""
+    if engine is not None:
+        try:
+            SQLModel.metadata.create_all(engine)
+        except Exception:
+            logger.error("Critical inventory database initialization failed")
+            raise RuntimeError(
+                "Critical inventory database initialization failed"
+            ) from None
+
     try:
         seed_suppliers()
     except (OSError, ValueError):
@@ -105,3 +118,4 @@ app.include_router(suppliers_router)
 app.include_router(users_router)
 app.include_router(auth_router)
 app.include_router(profiles_router)
+app.include_router(inventory_router)

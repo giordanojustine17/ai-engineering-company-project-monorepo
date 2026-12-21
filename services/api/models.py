@@ -1,7 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import CheckConstraint
+from sqlmodel import SQLModel, Field as SQLField
 
 
 class SupplierCountry(str, Enum):
@@ -79,3 +81,83 @@ class SupplierStatusUpdate(BaseModel):
     """A valid supplier status change."""
 
     status: SupplierStatus
+
+
+class Ingredient(SQLModel, table=True):
+    """An ingredient stocked by Brasaland locations."""
+
+    __tablename__ = "ingredient"
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('meat', 'produce', 'sauce', 'beverage', "
+            "'packaging', 'cleaning')",
+            name="ck_ingredient_category",
+        ),
+        CheckConstraint(
+            "country IN ('CO', 'US')",
+            name="ck_ingredient_country",
+        ),
+        CheckConstraint(
+            "unit IN ('kg', 'litre', 'unit')",
+            name="ck_ingredient_unit",
+        ),
+    )
+
+    id: int | None = SQLField(default=None, primary_key=True)
+    name: str
+    sku: str = SQLField(unique=True, index=True)
+    unit: str
+    category: str
+    country: str
+
+
+class IngredientEntry(SQLModel, table=True):
+    """A supplier delivery received at a location."""
+
+    __tablename__ = "ingrediententry"
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0", name="ck_ingrediententry_quantity_positive"),
+        CheckConstraint(
+            "location_id BETWEEN 1 AND 14",
+            name="ck_ingrediententry_location_range",
+        ),
+    )
+
+    id: int | None = SQLField(default=None, primary_key=True)
+    ingredient_id: int = SQLField(foreign_key="ingredient.id")
+    quantity: float
+    supplier_name: str
+    location_id: int
+    created_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    user_uuid: str
+
+
+class IngredientExit(SQLModel, table=True):
+    """A recorded ingredient consumption or waste event."""
+
+    __tablename__ = "ingredientexit"
+    __table_args__ = (
+        CheckConstraint(
+            "quantity > 0", name="ck_ingredientexit_quantity_positive"),
+        CheckConstraint(
+            "reason IN ('consumption', 'waste')",
+            name="ck_ingredientexit_reason",
+        ),
+        CheckConstraint(
+            "location_id BETWEEN 1 AND 14",
+            name="ck_ingredientexit_location_range",
+        ),
+    )
+
+    id: int | None = SQLField(default=None, primary_key=True)
+    ingredient_id: int = SQLField(foreign_key="ingredient.id")
+    quantity: float
+    reason: str
+    location_id: int
+    created_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    user_uuid: str

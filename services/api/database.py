@@ -1,13 +1,62 @@
-"""TinyDB storage helpers for supplier records."""
+"""TinyDB supplier storage and SQLModel database access."""
 
 from contextlib import contextmanager
 from datetime import datetime
 from enum import Enum
+import os
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
+from sqlmodel import Session, create_engine
 from tinydb import Query, TinyDB
 from tinydb.storages import JSONStorage
+
+from config import load_service_environment
+
+
+load_service_environment()
+
+
+def _create_sqlmodel_engine():
+    """Create an engine from DATABASE_URL without exposing its value."""
+    database_url = os.getenv("DATABASE_URL", "").strip()
+    if not database_url:
+        return None
+
+    url = make_url(database_url)
+    if url.drivername in {"postgres", "postgresql"}:
+        url = url.set(drivername="postgresql+psycopg2")
+
+    hostname = (url.host or "").lower()
+    is_supabase = "supabase" in hostname
+    is_transaction_pooler = (
+        hostname.endswith("pooler.supabase.com") or url.port == 6543
+    )
+    engine_options = {"pool_pre_ping": True}
+
+    if is_supabase:
+        # Supabase requires encrypted connections, including its pooler.
+        url = url.update_query_dict({"sslmode": "require"})
+
+    if is_transaction_pooler:
+        # Avoid retaining session-bound connections with transaction pooling.
+        engine_options["poolclass"] = NullPool
+
+    return create_engine(url, **engine_options)
+
+
+engine = _create_sqlmodel_engine()
+
+
+def get_db() -> Iterator[Session]:
+    """Yield a request-scoped SQLModel session and close it afterward."""
+    if engine is None:
+        raise RuntimeError("DATABASE_URL is not configured")
+
+    with Session(engine) as session:
+        yield session
 
 
 # database.py is in services/api, so parents[2] is the repository root.
@@ -24,7 +73,8 @@ def _json_default(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, Enum):
         return value.value
-    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+    raise TypeError(
+        f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def _to_json_values(value: Any) -> Any:
@@ -134,7 +184,8 @@ def remember_deleted_seed_supplier(
     country_value = _to_json_values(country)
     query = Query()
     with _open_deleted_seed_suppliers_table(db_path) as table:
-        identity_matches = (query.name == name) & (query.country == country_value)
+        identity_matches = (query.name == name) & (
+            query.country == country_value)
         if not table.contains(identity_matches):
             table.insert({"name": name, "country": country_value})
 
