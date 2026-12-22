@@ -203,6 +203,9 @@ function App() {
           <a className="nav-item active" href="#directory">
             <span className="nav-icon">▦</span> Supplier Directory
           </a>
+          <Link className="nav-item" href="/backoffice/inventory/products">
+            <span className="nav-icon">▤</span> Inventory
+          </Link>
         </nav>
         <div className="sidebar-account-nav">
           <Link className="nav-item" href="/account/profile"><span className="nav-icon">♙</span> Account profile</Link>

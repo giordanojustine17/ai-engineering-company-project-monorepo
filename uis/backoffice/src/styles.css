@@ -118,6 +118,25 @@ tbody tr:hover { background: #fbfcfa; }
 .status-action:disabled { cursor: wait; opacity: .65; }
 .actions-heading { text-align: right; }
 .table-footnote { padding: 10px 19px; color: #929a94; background: #fcfdfb; border-top: 1px solid #f0f2ef; font-size: 9px; }
+.inventory-content { margin-left: 0; }
+.inventory-table { min-width: 760px; }
+.inventory-stock-value { color: #303a33; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.inventory-stock-status { display: inline-flex; align-items: center; gap: 5px; margin-top: 5px; padding: 4px 7px; border-radius: 20px; font-size: 8px; font-weight: 600; white-space: nowrap; }
+.inventory-stock-status .status-dot { width: 6px; height: 6px; }
+.inventory-stock-status.out-of-stock { color: #ae4c4b; background: #fbefee; }
+.inventory-stock-status.low-stock { color: #9b7418; background: #fff7dc; }
+.inventory-stock-status.healthy-stock { color: #327049; background: #edf7ef; }
+.inventory-order-links { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.inventory-order-links a { color: #286848; font-size: 9px; font-weight: 600; }
+.inventory-order-links a:hover { text-decoration: underline; }
+.page-wrap > .inventory-order-links { flex-direction: row; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+.page-wrap > .inventory-order-links a, .page-wrap > .inventory-order-links span { padding: 7px 10px; color: #286848; background: #fff; border: 1px solid #e5ebe5; border-radius: 5px; font-size: 10px; font-weight: 600; }
+.page-wrap > .inventory-order-links span[aria-current="page"] { color: #526258; background: #f2f5f1; }
+.inventory-history-table { min-width: 850px; }
+.inventory-history-table td:last-child { max-width: 230px; overflow-wrap: anywhere; }
+.order-type-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 20px; font-size: 8px; font-weight: 600; white-space: nowrap; }
+.order-type-pill.inbound { color: #327049; background: #edf7ef; }
+.order-type-pill.outbound { color: #ae4c4b; background: #fbefee; }
 .state-message { min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 25px; color: #79837c; text-align: center; }
 .state-message p { margin: 7px 0 0; font-size: 10px; }
 .state-message strong { margin-top: 8px; color: #4b554e; font-size: 12px; }
