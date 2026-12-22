@@ -1,0 +1,40 @@
+[project]
+name = "brasaland-supplier-api"
+version = "0.1.0"
+description = "Lightweight API for the Brasaland Supplier Directory"
+requires-python = ">=3.11"
+dependencies = [
+    "bcrypt>=5.1.0",
+    "fastapi",
+    "libpass[bcrypt]>=1.9.6",
+    "psycopg2-binary>=2.9.13",
+    "pydantic>=2",
+    "python-dotenv>=1.2.4",
+    "python-jose[cryptography]>=3.5.0",
+    "python-multipart>=0.0.34",
+    "resend>=2.57.1",
+    "sqlmodel>=0.0.51",
+    "tinydb",
+    "uvicorn",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "pytest",
+    "pytest-cov>=7.1.0",
+]
+
+[project.scripts]
+seed = "seed:main"
+
+[tool.setuptools]
+py-modules = ["auth_database", "database", "email_service", "main", "models", "password_policy", "seed", "security", "user_models"]
+packages = ["routes"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
