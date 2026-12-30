@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import CheckConstraint
+from sqlalchemy import CheckConstraint, Enum as SQLAlchemyEnum
 from sqlmodel import SQLModel, Field as SQLField
 
 
@@ -30,6 +30,48 @@ class SupplierCategory(str, Enum):
 class SupplierStatus(str, Enum):
     ACTIVE = "active"
     SUSPENDED = "suspended"
+
+
+class IncidentCategory(str, Enum):
+    EQUIPMENT_FAILURE = "equipment_failure"
+    SUPPLY_ISSUE = "supply_issue"
+    CUSTOMER_COMPLAINT = "customer_complaint"
+    STAFF_ISSUE = "staff_issue"
+    FACILITY_ISSUE = "facility_issue"
+    POS_SYSTEM = "pos_system"
+    DELIVERY_ISSUE = "delivery_issue"
+    OTHER = "other"
+
+
+class IncidentStatus(str, Enum):
+    OPEN = "open"
+    IN_PROGRESS = "in_progress"
+    RESOLVED = "resolved"
+    DISCARDED = "discarded"
+
+
+class IncidentOrigin(str, Enum):
+    CUSTOMER = "customer"
+    BRANCH = "branch"
+    INTERNAL = "internal"
+
+
+class IncidentBranch(str, Enum):
+    CENTRAL = "central"
+    MEDELLIN_CENTRO = "medellin_centro"
+    MEDELLIN_LAURELES = "medellin_laureles"
+    MEDELLIN_ENVIGADO = "medellin_envigado"
+    MEDELLIN_BELLO = "medellin_bello"
+    MEDELLIN_ITAGUI = "medellin_itagui"
+    BOGOTA_CHAPINERO = "bogota_chapinero"
+    BOGOTA_USAQUEN = "bogota_usaquen"
+    CALI_GRANADA = "cali_granada"
+    BARRANQUILLA_NORTE = "barranquilla_norte"
+    MIAMI_DORAL = "miami_doral"
+    MIAMI_HIALEAH = "miami_hialeah"
+    MIAMI_KENDALL = "miami_kendall"
+    ORLANDO_INTERNATIONAL = "orlando_international"
+    FORT_LAUDERDALE = "fort_lauderdale"
 
 
 class SupplierCreate(BaseModel):
@@ -161,3 +203,56 @@ class IngredientExit(SQLModel, table=True):
         default_factory=lambda: datetime.now(timezone.utc)
     )
     user_uuid: str
+
+
+class Incident(SQLModel, table=True):
+    """A reportable operational, customer, or internal incident."""
+
+    __tablename__ = "incident"
+
+    id: int | None = SQLField(default=None, primary_key=True)
+    title: str
+    description: str
+    category: IncidentCategory = SQLField(
+        sa_type=SQLAlchemyEnum(
+            IncidentCategory,
+            name="incident_category",
+            values_callable=lambda enum: [item.value for item in enum],
+            native_enum=False,
+            create_constraint=True,
+        )
+    )
+    status: IncidentStatus = SQLField(
+        default=IncidentStatus.OPEN,
+        sa_type=SQLAlchemyEnum(
+            IncidentStatus,
+            name="incident_status",
+            values_callable=lambda enum: [item.value for item in enum],
+            native_enum=False,
+            create_constraint=True,
+        ),
+    )
+    origin: IncidentOrigin = SQLField(
+        sa_type=SQLAlchemyEnum(
+            IncidentOrigin,
+            name="incident_origin",
+            values_callable=lambda enum: [item.value for item in enum],
+            native_enum=False,
+            create_constraint=True,
+        )
+    )
+    branch: IncidentBranch = SQLField(
+        sa_type=SQLAlchemyEnum(
+            IncidentBranch,
+            name="incident_branch",
+            values_callable=lambda enum: [item.value for item in enum],
+            native_enum=False,
+            create_constraint=True,
+        )
+    )
+    created_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )

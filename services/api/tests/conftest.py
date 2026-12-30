@@ -1,8 +1,10 @@
 import pytest
 from fastapi.testclient import TestClient
+from sqlmodel import create_engine
 
 import auth_database
 import database
+import main
 import security
 from main import app
 from user_models import UserRecord
@@ -10,17 +12,38 @@ from user_models import UserRecord
 
 @pytest.fixture(autouse=True)
 def isolate_supplier_database(tmp_path, monkeypatch):
-    """Isolate app startup and assert tests leave the default store untouched."""
-    default_path = database.DEFAULT_DATABASE_PATH
-    existed_before = default_path.exists()
-    contents_before = default_path.read_bytes() if existed_before else None
+    """Keep every API test's SQL and JSON stores local and temporary."""
+    supplier_path = database.DEFAULT_DATABASE_PATH
+    auth_path = auth_database.AUTH_DATABASE_PATH
+    supplier_existed_before = supplier_path.exists()
+    supplier_contents_before = (
+        supplier_path.read_bytes() if supplier_existed_before else None
+    )
+    auth_existed_before = auth_path.exists()
+    auth_contents_before = auth_path.read_bytes() if auth_existed_before else None
     monkeypatch.setattr(database, "DEFAULT_DATABASE_PATH",
                         tmp_path / "suppliers.json")
+    monkeypatch.setattr(auth_database, "AUTH_DATABASE_PATH",
+                        tmp_path / "auth.json")
+    test_engine = create_engine(
+        f"sqlite:///{tmp_path / 'api.sqlite'}",
+        connect_args={"check_same_thread": False},
+    )
+    monkeypatch.setattr(database, "engine", test_engine)
+    monkeypatch.setattr(main, "engine", test_engine)
     yield
-    existed_after = default_path.exists()
-    contents_after = default_path.read_bytes() if existed_after else None
-    assert (existed_after, contents_after) == (existed_before, contents_before), (
-        f"Tests modified the default supplier database at {default_path}"
+    test_engine.dispose()
+    assert (
+        supplier_path.exists(),
+        supplier_path.read_bytes() if supplier_path.exists() else None,
+    ) == (supplier_existed_before, supplier_contents_before), (
+        f"Tests modified the configured supplier database at {supplier_path}"
+    )
+    assert (
+        auth_path.exists(),
+        auth_path.read_bytes() if auth_path.exists() else None,
+    ) == (auth_existed_before, auth_contents_before), (
+        f"Tests modified the configured auth database at {auth_path}"
     )
 
 

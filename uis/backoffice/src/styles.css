@@ -80,6 +80,42 @@ h1 { margin: 7px 0 5px; font-family: Manrope, sans-serif; font-size: 27px; line-
 .filter-control { display: flex; align-items: center; gap: 8px; }
 .filter-control > span { color: #88918b; font-size: 8px; letter-spacing: .8px; font-weight: 700; }
 .filter-control select { min-width: 128px; height: 30px; padding: 0 26px 0 9px; border: 1px solid #e4e8e3; border-radius: 5px; background-color: #fff; color: #424b45; font-size: 10px; }
+.incident-filters { flex-wrap: wrap; }
+.incident-filters .filter-control { flex: 1 1 180px; min-width: min(100%, 180px); }
+.incident-filters .filter-control > span { min-width: 48px; }
+.incident-filters .filter-control select, .incident-status-control select { min-width: 0; min-height: 44px; flex: 1; padding: 0 10px; font-size: 13px; }
+.incident-status-control { display: block; margin-top: 7px; }
+.incident-status-control select { width: 100%; border: 1px solid #e4e8e3; border-radius: 5px; background: #fff; color: #424b45; }
+.incident-status-control select:focus, .incident-filters select:focus { outline: 2px solid #9ec8a9; outline-offset: 1px; border-color: #6a9a75; }
+.incident-status-label { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 9px; border-radius: 20px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.incident-status-label.status-open { color: #936b1d; background: #fff6dd; }
+.incident-status-label.status-in_progress { color: #355f96; background: #edf4ff; }
+.incident-status-label.status-resolved { color: #327049; background: #edf7ef; }
+.incident-status-label.status-discarded { color: #69716b; background: #f0f2f0; }
+.incident-table td { min-height: 70px; font-size: 12px; }
+.incident-description-cell { min-width: 200px; max-width: 310px; }
+.incident-description-cell strong, .incident-description-cell span { display: block; }
+.incident-description-cell strong { color: #303a33; font-size: 13px; }
+.incident-description-cell span { margin-top: 4px; color: #7d8780; font-size: 11px; line-height: 1.45; }
+.incident-row-error { display: block; max-width: 180px; margin-top: 5px; color: #a43e3e; font-size: 11px; line-height: 1.35; }
+.incident-saving { display: block; margin-top: 4px; color: #66736a; font-size: 11px; }
+.incident-error-state .state-icon { color: #a43e3e; }
+.incident-touch-button { min-height: 44px; min-width: 96px; }
+.clear-filters { min-height: 44px; padding: 0 10px; font-size: 12px; }
+.incident-list-panel .table-scroll { -webkit-overflow-scrolling: touch; }
+.incident-summary-panel { margin-bottom: 18px; }
+.incident-summary-content { padding: 0 19px 19px; }
+.incident-total-card { display: flex; align-items: center; justify-content: space-between; min-height: 58px; margin-bottom: 13px; padding: 10px 14px; color: #4b554e; background: #f5f8f4; border: 1px solid #e8eee6; border-radius: 7px; font-size: 13px; }
+.incident-total-card strong { color: #2f7049; font-family: Manrope, sans-serif; font-size: 24px; }
+.incident-summary-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.incident-summary-group { min-width: 0; padding: 12px; border: 1px solid #edf0ec; border-radius: 7px; }
+.incident-summary-group h3 { margin: 0 0 8px; color: #4e5a51; font-size: 12px; }
+.incident-summary-group ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; margin: 0; padding: 0; list-style: none; }
+.incident-summary-group li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; color: #69736c; font-size: 11px; }
+.incident-summary-group li strong { min-width: 28px; padding: 4px 7px; color: #435048; background: #f5f7f4; border-radius: 12px; font-size: 11px; text-align: center; }
+.incident-summary-state { min-height: 105px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #758078; font-size: 12px; }
+.incident-summary-error { min-height: 90px; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; padding: 16px; color: #934444; font-size: 12px; text-align: center; }
+.incident-summary-retry { min-height: 44px; font-size: 12px; }
 .clear-filters { padding: 5px; color: #397452; border: 0; background: transparent; font-size: 10px; font-weight: 600; }
 .clear-filters:hover { text-decoration: underline; }
 .table-scroll { overflow-x: auto; }
@@ -173,6 +209,16 @@ tbody tr:hover { background: #fbfcfa; }
 .auth-field-error { color: #a64a46; font-size: 10px; }
 .profile-hint { color: #89928c; font-size: 9px; }
 .profile-panel input[readonly] { background: #f7f8f6; color: #707a73; cursor: not-allowed; }
+.incident-wide-field { grid-column: 1 / -1; }
+.incident-form-grid .form-field > span { font-size: 12px; }
+.incident-form-grid .form-field input, .incident-form-grid .form-field select { min-height: 44px; font-size: 14px; }
+.incident-form-grid .form-field textarea { min-height: 110px; padding: 10px; font-size: 14px; }
+.incident-form-grid .form-field small { font-size: 11px; line-height: 1.45; }
+.incident-field-error { color: #a64a46 !important; font-size: 10px !important; }
+.incident-form-grid [aria-invalid="true"] { border-color: #bd625b; }
+.incident-branch-field { transition: background .15s, box-shadow .15s; }
+.incident-branch-field.branch-origin-highlight { padding: 12px; background: #f0f7f0; box-shadow: inset 0 0 0 1px #bdd6bf; border-radius: 6px; }
+.incident-branch-field.branch-origin-highlight select { border-color: #94bd9b; }
 .form-success { padding: 10px 12px; color: #326a47; background: #edf6ef; border: 1px solid #dcecdf; border-radius: 5px; font-size: 10px; }
 .auth-form [aria-invalid="true"] { border-color: #bd625b; }
 .auth-address { grid-column: 1 / -1; }
@@ -255,6 +301,11 @@ tbody tr:hover { background: #fbfcfa; }
   .summary-label { font-size: 8px; }
   .summary-card strong { font-size: 20px; }
   .summary-caption { font-size: 8px; }
+  .incident-summary-content { padding: 0 12px 12px; }
+  .incident-summary-groups { grid-template-columns: 1fr; gap: 8px; }
+  .incident-summary-group { padding: 10px; }
+  .incident-summary-group li { min-height: 36px; }
+  .incident-summary-error { flex-direction: column; }
   .panel-heading { padding: 14px 12px 12px; }
   .panel-heading h2 { font-size: 13px; }
   .panel-heading p { font-size: 9px; }

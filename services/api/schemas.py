@@ -1,9 +1,23 @@
 """Pydantic request and response schemas for inventory endpoints."""
 
 from datetime import datetime
+from pathlib import Path
+import sys
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from models import (
+    IncidentBranch,
+    IncidentCategory,
+    IncidentOrigin,
+    IncidentStatus,
+)
+
+SHARED_PATH = Path(__file__).resolve().parents[2] / "packages" / "shared"
+if str(SHARED_PATH) not in sys.path:
+    sys.path.insert(0, str(SHARED_PATH))
+
+from brasaland_analysis import validate_text_length  # noqa: E402
 
 
 IngredientUnit = Literal["kg", "litre", "unit"]
@@ -106,3 +120,58 @@ class InventoryOrdersResponse(InventorySchema):
 
     entries: list[IngredientEntryWithIngredientResponse]
     exits: list[IngredientExitWithIngredientResponse]
+
+
+class IncidentSchema(BaseModel):
+    """Common validation and serialization settings for incident schemas."""
+
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+
+class IncidentCreate(IncidentSchema):
+    """Fields accepted when creating an incident; ID and timestamps are generated."""
+
+    title: str
+    description: str
+    category: IncidentCategory
+    status: IncidentStatus = IncidentStatus.OPEN
+    origin: IncidentOrigin
+    branch: IncidentBranch
+
+    @field_validator("title", "description")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        """Reject required text containing only whitespace."""
+        if not validate_text_length(value.strip()):
+            raise ValueError("must not be empty or whitespace-only")
+        return value
+
+
+class IncidentResponse(IncidentSchema):
+    """Complete incident record returned by the API."""
+
+    id: int
+    title: str
+    description: str
+    category: IncidentCategory
+    status: IncidentStatus
+    origin: IncidentOrigin
+    branch: IncidentBranch
+    created_at: datetime
+    updated_at: datetime
+
+
+class IncidentStatusUpdate(IncidentSchema):
+    """A requested incident status, validated against the shared transition rule."""
+
+    status: IncidentStatus
+
+
+class IncidentSummaryResponse(IncidentSchema):
+    """Incident totals grouped by status, category, origin, and branch."""
+
+    total_incidents: int
+    status_counts: dict[IncidentStatus, int]
+    category_counts: dict[IncidentCategory, int]
+    origin_counts: dict[IncidentOrigin, int]
+    branch_counts: dict[IncidentBranch, int]

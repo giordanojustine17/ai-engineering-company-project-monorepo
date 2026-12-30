@@ -16,6 +16,7 @@ from models import Ingredient, IngredientEntry, IngredientExit
 
 from routes.auth import router as auth_router
 from routes.inventory import router as inventory_router
+from routes.incidents import router as incidents_router
 from routes.profiles import router as profiles_router
 from routes.suppliers import router as suppliers_router
 from routes.users import router as users_router
@@ -72,10 +73,10 @@ app = FastAPI(
 
 @app.exception_handler(RequestValidationError)
 async def safe_request_validation_error(
-    _request: Request,
+    request: Request,
     exception: RequestValidationError,
 ) -> JSONResponse:
-    """Return validation errors without reflecting password/token inputs."""
+    """Return safe validation errors, using HTTP 400 for incident requests."""
     sensitive_fields = {"password", "new_password",
                         "current_password", "token"}
     errors = []
@@ -88,7 +89,13 @@ async def safe_request_validation_error(
         if any(str(part) in sensitive_fields for part in location):
             safe_error.pop("input", None)
         errors.append(safe_error)
-    return JSONResponse(status_code=422, content={"detail": errors})
+    is_incident_request = request.url.path == "/incidents" or request.url.path.startswith(
+        "/incidents/"
+    )
+    return JSONResponse(
+        status_code=400 if is_incident_request else 422,
+        content={"detail": errors},
+    )
 
 
 @app.exception_handler(Exception)
@@ -119,3 +126,4 @@ app.include_router(users_router)
 app.include_router(auth_router)
 app.include_router(profiles_router)
 app.include_router(inventory_router)
+app.include_router(incidents_router)
